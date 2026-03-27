@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>TransiAfrica - Envoi de colis</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <!-- Firebase SDK -->
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+        import { getAuth, signInAnonymously, signInWithCustomToken, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+        import { getFirestore, collection, addDoc, onSnapshot, query, orderBy } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+        // Configuration
+        const firebaseConfig = JSON.parse(window.__firebase_config || '{}');
+        const appId = typeof window.__app_id !== 'undefined' ? window.__app_id : 'transiafrica-html-v1';
+        
+        const app = initializeApp(firebaseConfig);
+        const auth = getAuth(app);
+        const db = getFirestore(app);
+
+        // State Global
+        let currentUser = null;
+        let currentStep = 1;
+        let shipments = [];
+        
+        const DESTINATIONS = [
+            { id: 'abidjan', name: 'Abidjan, Côte d\'Ivoire', airRate: 7, landRate: 3 },
+            { id: 'dakar', name: 'Dakar, Sénégal', airRate: 6, landRate: 2.5 },
+            { id: 'douala', name: 'Douala, Cameroun', airRate: 8, landRate: 3.5 },
+            { id: 'kinshasa', name: 'Kinshasa, RD Congo', airRate: 10, landRate: 5 },
+            { id: 'bamako', name: 'Bamako, Mali', airRate: 6.5, landRate: 2.8 }
+        ];
+
+        let formData = {
+            type: 'colis',
+            mode: 'air',
+            weight: 10,
+            destination: DESTINATIONS[0],
+            proposedPrice: 70,
+            description: '',
+            category: 'Vêtements',
+            phone: '',
+            hasPhoto: false
+        };
+
+        // --- Fonctions UI ---
+        window.switchView = (viewId) => {
+            document.getElementById('view-new').classList.add('hidden');
+            document.getElementById('view-history').classList.add('hidden');
+            document.getElementById('view-' + viewId).classList.remove('hidden');
+            
+            // Mise à jour nav
+            document.querySelectorAll('nav button').forEach(btn => btn.classList.replace('text-[#008751]', 'text-slate-300'));
+            document.getElementById('nav-' + viewId).classList.replace('text-slate-300', 'text-[#008751]');
+        };
+
+        window.setStep = (step) => {
+            currentStep = step;
+            for(let i=1; i<=3; i++) {
+                document.getElementById('step-content-' + i).classList.toggle('hidden', i !== step);
+                const dot = document.getElementById('step-dot-' + i);
+                if (i <= step) {
+                    dot.classList.add('bg-[#008751]', 'text-white');
+                    dot.classList.remove('bg-slate-200', 'text-slate-400');
+                } else {
+                    dot.classList.remove('bg-[#008751]', 'text-white');
+                    dot.classList.add('bg-slate-200', 'text-slate-400');
+                }
+            }
+        };
+
+        window.updateField = (field, value) => {
+            if (field === 'destination') {
+                formData.destination = DESTINATIONS.find(d => d.id === value);
+            } else {
+                formData[field] = value;
+            }
+            
+            // Recalcul prix suggéré
+            const rate = formData.mode === 'air' ? formData.destination.airRate : formData.destination.landRate;
+            formData.proposedPrice = Math.round(formData.weight * rate);
+            
+            renderDynamicValues();
+        };
+
+        const renderDynamicValues = () => {
+            document.getElementById('display-weight').innerText = formData.weight + ' kg';
+            document.getElementById('input-proposed-price').value = formData.proposedPrice;
+            document.getElementById('suggested-price-label'
