@@ -1,0 +1,738 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Bloomberg Terminal</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+<style>
+  :root {
+    --bb-bg: #0a0a0a;
+    --bb-panel: #111111;
+    --bb-border: #2a2a2a;
+    --bb-orange: #ff6600;
+    --bb-green: #00ff41;
+    --bb-red: #ff2244;
+    --bb-yellow: #ffcc00;
+    --bb-blue: #00aaff;
+    --bb-text: #cccccc;
+    --bb-dim: #555555;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    background: var(--bb-bg);
+    color: var(--bb-text);
+    font-family: 'Courier New', monospace;
+    font-size: 12px;
+    overflow: hidden;
+    height: 100vh;
+  }
+  .bb-panel {
+    background: var(--bb-panel);
+    border: 1px solid var(--bb-border);
+  }
+  .bb-title {
+    background: var(--bb-orange);
+    color: #000;
+    font-weight: bold;
+    padding: 2px 6px;
+    font-size: 11px;
+    letter-spacing: 1px;
+  }
+  .up { color: var(--bb-green); }
+  .down { color: var(--bb-red); }
+  .neutral { color: var(--bb-yellow); }
+  .bb-ticker {
+    white-space: nowrap;
+    overflow: hidden;
+  }
+  .ticker-content {
+    display: inline-block;
+    animation: scroll 60s linear infinite;
+  }
+  .ticker-content:hover { animation-play-state: paused; }
+  @keyframes scroll {
+    0% { transform: translateX(100vw); }
+    100% { transform: translateX(-100%); }
+  }
+  .cell {
+    padding: 2px 6px;
+    border-bottom: 1px solid var(--bb-border);
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    cursor: pointer;
+    transition: background 0.1s;
+  }
+  .cell:hover { background: #1a1a1a; }
+  .cell.selected { background: #1a2a1a; border-left: 2px solid var(--bb-orange); }
+  .flash-up { animation: flashGreen 0.5s; }
+  .flash-down { animation: flashRed 0.5s; }
+  @keyframes flashGreen { 0%,100%{background:transparent} 50%{background:#003300} }
+  @keyframes flashRed   { 0%,100%{background:transparent} 50%{background:#330000} }
+  .chart-container { position: relative; height: 100%; width: 100%; }
+  .bb-input {
+    background: #000;
+    border: 1px solid var(--bb-orange);
+    color: var(--bb-orange);
+    padding: 2px 6px;
+    font-family: 'Courier New', monospace;
+    font-size: 12px;
+    outline: none;
+    width: 100%;
+  }
+  .cmd-bar {
+    background: #000;
+    border-top: 1px solid var(--bb-orange);
+    padding: 3px 8px;
+    color: var(--bb-orange);
+    font-size: 11px;
+  }
+  .news-item {
+    padding: 4px 6px;
+    border-bottom: 1px solid var(--bb-border);
+    cursor: pointer;
+    line-height: 1.4;
+  }
+  .news-item:hover { background: #1a1a1a; }
+  .news-time { color: var(--bb-dim); font-size: 10px; }
+  .heatmap-cell {
+    border: 1px solid var(--bb-bg);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    transition: opacity 0.3s;
+    padding: 4px 2px;
+  }
+  .heatmap-cell:hover { opacity: 0.8; }
+  .tab {
+    padding: 3px 10px;
+    cursor: pointer;
+    border-right: 1px solid var(--bb-border);
+    font-size: 11px;
+  }
+  .tab.active { background: var(--bb-orange); color: #000; font-weight: bold; }
+  .tab:not(.active):hover { background: #1a1a1a; }
+  .scrollable { overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--bb-border) transparent; }
+  ::-webkit-scrollbar { width: 4px; }
+  ::-webkit-scrollbar-thumb { background: var(--bb-border); }
+  .blink { animation: blink 1s step-start infinite; }
+  @keyframes blink { 50% { opacity: 0; } }
+  .status-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--bb-green); display: inline-block; animation: pulse 2s ease-in-out infinite; }
+  @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:0.3} }
+</style>
+</head>
+<body>
+
+<!-- TOP BAR -->
+<div style="background:#000;border-bottom:2px solid var(--bb-orange);display:flex;align-items:center;justify-content:space-between;padding:4px 10px;height:28px;">
+  <div style="display:flex;align-items:center;gap:12px;">
+    <span style="color:var(--bb-orange);font-weight:bold;font-size:14px;letter-spacing:2px;">BLOOMBERG</span>
+    <span style="color:var(--bb-dim);font-size:10px;">PROFESSIONAL SERVICE</span>
+    <span class="status-dot"></span>
+    <span style="color:var(--bb-green);font-size:10px;">LIVE</span>
+  </div>
+  <div style="display:flex;align-items:center;gap:16px;font-size:11px;">
+    <span id="clock" style="color:var(--bb-yellow);font-weight:bold;"></span>
+    <span id="date-display" style="color:var(--bb-dim);"></span>
+    <span style="color:var(--bb-blue);">NYC</span>
+    <span style="color:var(--bb-dim);">|</span>
+    <span style="color:var(--bb-blue);">LON</span>
+    <span style="color:var(--bb-dim);">|</span>
+    <span style="color:var(--bb-blue);">TKY</span>
+  </div>
+</div>
+
+<!-- TICKER TAPE -->
+<div class="bb-ticker" style="background:#0d0d0d;border-bottom:1px solid var(--bb-border);height:22px;line-height:22px;overflow:hidden;">
+  <div class="ticker-content" id="ticker-tape" style="font-size:11px;"></div>
+</div>
+
+<!-- MAIN GRID -->
+<div style="display:grid;grid-template-columns:200px 1fr 280px;grid-template-rows:auto 1fr auto;height:calc(100vh - 52px);gap:1px;background:var(--bb-border);">
+
+  <!-- LEFT: WATCHLIST -->
+  <div style="display:flex;flex-direction:column;background:var(--bb-bg);">
+    <!-- Indices -->
+    <div class="bb-panel" style="flex:0 0 auto;">
+      <div class="bb-title">INDICES</div>
+      <div id="indices-list"></div>
+    </div>
+    <!-- Forex -->
+    <div class="bb-panel" style="flex:0 0 auto;margin-top:1px;">
+      <div class="bb-title">FX / FOREX</div>
+      <div id="forex-list"></div>
+    </div>
+    <!-- Commodities -->
+    <div class="bb-panel" style="flex:1;margin-top:1px;">
+      <div class="bb-title">COMMODITÉS</div>
+      <div id="commodities-list"></div>
+    </div>
+  </div>
+
+  <!-- CENTER: CHART + HEATMAP -->
+  <div style="display:flex;flex-direction:column;background:var(--bb-bg);">
+    <!-- Chart panel -->
+    <div class="bb-panel" style="flex:1;display:flex;flex-direction:column;min-height:0;">
+      <div style="display:flex;align-items:center;background:#0d0d0d;border-bottom:1px solid var(--bb-border);">
+        <div class="bb-title" style="flex:0 0 auto;" id="chart-symbol-title">SPX</div>
+        <div id="chart-tabs" style="display:flex;flex:1;overflow:hidden;"></div>
+        <div style="margin-left:auto;padding:0 8px;display:flex;gap:4px;" id="timeframe-tabs"></div>
+      </div>
+      <div id="chart-info-bar" style="padding:4px 8px;background:#0d0d0d;border-bottom:1px solid var(--bb-border);font-size:11px;display:flex;gap:16px;"></div>
+      <div style="flex:1;padding:8px;min-height:0;">
+        <canvas id="mainChart"></canvas>
+      </div>
+    </div>
+    <!-- Heatmap S&P Secteurs -->
+    <div class="bb-panel" style="flex:0 0 160px;margin-top:1px;">
+      <div class="bb-title">S&P 500 — HEAT MAP SECTEURS</div>
+      <div id="heatmap" style="display:grid;grid-template-columns:repeat(11,1fr);height:calc(160px - 20px);gap:1px;padding:2px;"></div>
+    </div>
+  </div>
+
+  <!-- RIGHT: NEWS + POSITIONS -->
+  <div style="display:flex;flex-direction:column;background:var(--bb-bg);">
+    <!-- Top Movers -->
+    <div class="bb-panel" style="flex:0 0 auto;">
+      <div style="display:flex;background:#0d0d0d;border-bottom:1px solid var(--bb-border);">
+        <div class="tab active" id="tab-movers" onclick="switchRightTab('movers')">MOVERS</div>
+        <div class="tab" id="tab-bonds" onclick="switchRightTab('bonds')">BONDS</div>
+        <div class="tab" id="tab-crypto" onclick="switchRightTab('crypto')">CRYPTO</div>
+      </div>
+      <div id="right-panel" style="max-height:180px;" class="scrollable"></div>
+    </div>
+    <!-- News -->
+    <div class="bb-panel" style="flex:1;margin-top:1px;display:flex;flex-direction:column;min-height:0;">
+      <div class="bb-title">NEWS FEED — LIVE</div>
+      <div id="news-feed" class="scrollable" style="flex:1;overflow-y:auto;"></div>
+    </div>
+  </div>
+
+</div>
+
+<!-- COMMAND BAR -->
+<div class="cmd-bar" style="display:flex;align-items:center;gap:8px;height:24px;">
+  <span style="font-weight:bold;">&#9654;</span>
+  <input class="bb-input" id="cmd-input" placeholder="Tapez un symbole (ex: AAPL, EURUSD, BTC) + ENTRÉE..." style="width:400px;height:18px;">
+  <span style="color:var(--bb-dim);font-size:10px;">F1=HELP  F2=EQUITY  F3=FX  F8=CHART  F9=MSG  GO=</span>
+</div>
+
+<script>
+// ============================================================
+// DATA MODEL
+// ============================================================
+const INDICES = [
+  { sym:'SPX',  name:'S&P 500',      base:5280,  vol:0.0003 },
+  { sym:'INDU', name:'DOW JONES',     base:39800, vol:0.0002 },
+  { sym:'CCMP', name:'NASDAQ COMP',   base:16700, vol:0.0004 },
+  { sym:'RTY',  name:'RUSSELL 2000',  base:2080,  vol:0.0005 },
+  { sym:'SX5E', name:'EURO STOXX 50', base:5100,  vol:0.0003 },
+  { sym:'NKY',  name:'NIKKEI 225',    base:38500, vol:0.0003 },
+  { sym:'SHCOMP',name:'SHANGHAI COMP',base:3150,  vol:0.0004 },
+  { sym:'UKX',  name:'FTSE 100',      base:8300,  vol:0.0002 },
+  { sym:'DAX',  name:'DAX 40',        base:18600, vol:0.0003 },
+];
+
+const FOREX = [
+  { sym:'EURUSD', name:'EUR/USD', base:1.0820, vol:0.00015 },
+  { sym:'GBPUSD', name:'GBP/USD', base:1.2710, vol:0.00018 },
+  { sym:'USDJPY', name:'USD/JPY', base:157.40, vol:0.02 },
+  { sym:'USDCHF', name:'USD/CHF', base:0.8990, vol:0.00012 },
+  { sym:'AUDUSD', name:'AUD/USD', base:0.6530, vol:0.00020 },
+  { sym:'USDCAD', name:'USD/CAD', base:1.3740, vol:0.00015 },
+  { sym:'USDBRL', name:'USD/BRL', base:5.2100, vol:0.0008 },
+  { sym:'USDMXN', name:'USD/MXN', base:17.350, vol:0.004 },
+];
+
+const COMMODITIES = [
+  { sym:'XAU',  name:'OR ($/oz)',      base:2320, vol:0.0005 },
+  { sym:'XAG',  name:'ARGENT ($/oz)',  base:29.5, vol:0.001 },
+  { sym:'CL1',  name:'PÉTROLE WTI',   base:78.5, vol:0.0008 },
+  { sym:'CO1',  name:'BRENT CRUDE',   base:82.3, vol:0.0007 },
+  { sym:'NG1',  name:'GAZ NATUREL',   base:2.85, vol:0.002 },
+  { sym:'XPTUSD',name:'PLATINE',       base:1020, vol:0.0006 },
+  { sym:'HG1',  name:'CUIVRE',        base:4.55, vol:0.001 },
+  { sym:'W1',   name:'BLÉ (¢/bu)',    base:590,  vol:0.001 },
+];
+
+const MOVERS = [
+  { sym:'NVDA', name:'NVIDIA',       base:875,  vol:0.002 },
+  { sym:'AAPL', name:'APPLE',        base:189,  vol:0.001 },
+  { sym:'MSFT', name:'MICROSOFT',    base:415,  vol:0.0008 },
+  { sym:'GOOGL',name:'ALPHABET',     base:172,  vol:0.001 },
+  { sym:'AMZN', name:'AMAZON',       base:184,  vol:0.0012 },
+  { sym:'META', name:'META PLATFORMS',base:492, vol:0.0015 },
+  { sym:'TSLA', name:'TESLA',        base:245,  vol:0.003 },
+  { sym:'JPM',  name:'JPMORGAN',     base:197,  vol:0.0008 },
+  { sym:'BRK/B',name:'BERKSHIRE B',  base:408,  vol:0.0005 },
+  { sym:'UNH',  name:'UNITEDHEALTH', base:523,  vol:0.001 },
+];
+
+const BONDS = [
+  { sym:'GT2',  name:'US 2Y TREASURY',  base:4.87, vol:0.002, inverted:true },
+  { sym:'GT5',  name:'US 5Y TREASURY',  base:4.56, vol:0.002, inverted:true },
+  { sym:'GT10', name:'US 10Y TREASURY', base:4.43, vol:0.002, inverted:true },
+  { sym:'GT30', name:'US 30Y TREASURY', base:4.52, vol:0.002, inverted:true },
+  { sym:'DE10', name:'BUND 10Y',        base:2.58, vol:0.002, inverted:true },
+  { sym:'GB10', name:'GILT 10Y',        base:4.28, vol:0.002, inverted:true },
+  { sym:'JP10', name:'JGB 10Y',         base:0.98, vol:0.001, inverted:true },
+];
+
+const CRYPTO = [
+  { sym:'XBTUSD', name:'BITCOIN',   base:67500, vol:0.005 },
+  { sym:'ETHUSD', name:'ETHEREUM',  base:3500,  vol:0.006 },
+  { sym:'SOLUSD', name:'SOLANA',    base:175,   vol:0.008 },
+  { sym:'XRPUSD', name:'RIPPLE',    base:0.582, vol:0.007 },
+  { sym:'ADAUSD', name:'CARDANO',   base:0.465, vol:0.008 },
+  { sym:'AVAXUSD',name:'AVALANCHE', base:38.5,  vol:0.009 },
+];
+
+const SECTORS = [
+  { name:'TECH',    base:0.8,   vol:0.004 },
+  { name:'HLTH',    base:0.3,   vol:0.003 },
+  { name:'FIN',     base:0.5,   vol:0.003 },
+  { name:'CONS',    base:-0.2,  vol:0.003 },
+  { name:'IND',     base:0.6,   vol:0.003 },
+  { name:'ENRG',    base:-0.4,  vol:0.004 },
+  { name:'MAT',     base:0.2,   vol:0.003 },
+  { name:'UTIL',    base:-0.1,  vol:0.002 },
+  { name:'REAL',    base:-0.3,  vol:0.003 },
+  { name:'COM',     base:0.7,   vol:0.003 },
+  { name:'STAP',    base:0.1,   vol:0.002 },
+];
+
+const NEWS_ITEMS = [
+  { time:'08:32', text:'FED: Powell maintient les taux entre 5.25%-5.50%, surveille l\'inflation de près' },
+  { time:'08:29', text:'NVIDIA dépasse les 900Mds$ de capitalisation boursière après résultats Q2' },
+  { time:'08:25', text:'BCE: Lagarde signale une possible baisse des taux en septembre 2025' },
+  { time:'08:21', text:'PÉTROLE: L\'OPEP+ prolonge les réductions de production jusqu\'à fin 2025' },
+  { time:'08:18', text:'CHINE: PIB T2 +4.7% en glissement annuel, sous les attentes de 5.1%' },
+  { time:'08:14', text:'OR: L\'or franchit 2350$/oz sur fond de tensions géopolitiques au Moyen-Orient' },
+  { time:'08:11', text:'APPLE: WWDC annonce l\'intégration d\'IA générative dans iOS 19' },
+  { time:'08:07', text:'EUR/USD: La paire sous pression après les PMI européens décevants' },
+  { time:'08:03', text:'TESLA: Livraisons T2 à 422 000 unités, au-dessus des estimations de Wall Street' },
+  { time:'07:58', text:'JAPON: La BOJ envisage un relèvement des taux supplémentaire face à l\'inflation' },
+  { time:'07:54', text:'AMAZON: AWS croissance +17% YoY, le cloud domine les revenus du groupe' },
+  { time:'07:49', text:'CRYPTOS: Bitcoin consolide à 67 500$ avant le halving, le marché attend' },
+  { time:'07:45', text:'MICROSOFT: Azure AI dépasse les attentes avec +35% de croissance trimestrielle' },
+  { time:'07:41', text:'TAUX: Le 10Y US à 4.43% après publication des données d\'emploi ADP' },
+  { time:'07:38', text:'META: Threads atteint 200 millions d\'utilisateurs actifs mensuels' },
+  { time:'07:35', text:'EURO: La zone euro sort officiellement de la récession technique au T1 2025' },
+];
+
+const NEWS_NEW = [
+  'SPX franchit un nouveau sommet historique à 5 310 points',
+  'NVDA: Annonce du GPU Blackwell B200X, +15% en pré-marché',
+  'FED Minutes: 3 membres votent pour une hausse immédiate des taux',
+  'USD/JPY: La BOJ intervient verbalement contre la dépréciation du yen',
+  'BRENT: Pic à 84$/bbl sur rupture de pipeline en mer du Nord',
+  'MSFT acquiert une startup IA pour 2.1 Mds$ — sources Bloomberg',
+  'ECB survey: Anticipations d\'inflation à 5 ans stables à 2.0%',
+  'AAPL: L\'Inde devient le 2ème marché mondial d\'Apple, +28% de ventes',
+  'COMMODITÉS: Le cuivre atteint un plus haut de 2 ans à 4.72$/lb',
+  'CRYPTO: BlackRock BTC ETF dépasse 20 Mds$ d\'actifs sous gestion',
+  'TAUX: Inversion courbe 2Y/10Y se réduit à -0.44%, signal positif',
+  'JPM: Hausse du dividende trimestriel de 10%, rachat d\'actions 30 Mds$',
+];
+
+// ============================================================
+// STATE
+// ============================================================
+const prices = {};
+const opens = {};
+const history = {};
+let selectedSym = 'SPX';
+let selectedTab = 'movers';
+let selectedTF = '1D';
+let mainChart = null;
+const TF_POINTS = { '5M':60, '15M':80, '1H':100, '4H':120, '1D':150, '1W':100, '1M':60 };
+const TF_LABELS = { '5M':'5min', '15M':'15min', '1H':'1h', '4H':'4h', '1D':'1j', '1W':'1sem', '1M':'1mois' };
+
+function allInstruments() {
+  return [...INDICES, ...FOREX, ...COMMODITIES, ...MOVERS, ...BONDS, ...CRYPTO];
+}
+
+function initPrices() {
+  allInstruments().forEach(inst => {
+    prices[inst.sym] = inst.base;
+    opens[inst.sym] = inst.base;
+    history[inst.sym] = generateHistory(inst.base, inst.vol, TF_POINTS['1D']);
+  });
+  SECTORS.forEach((s, i) => {
+    prices['SEC_'+i] = s.base;
+    opens['SEC_'+i] = s.base;
+  });
+}
+
+function generateHistory(base, vol, points) {
+  const arr = [];
+  let p = base * (1 - vol * points * 0.5);
+  for (let i = 0; i < points; i++) {
+    p = p * (1 + (Math.random() - 0.48) * vol * 2);
+    arr.push(+p.toFixed(base > 100 ? 2 : 4));
+  }
+  return arr;
+}
+
+function tick() {
+  allInstruments().forEach(inst => {
+    const old = prices[inst.sym];
+    const newP = old * (1 + (Math.random() - 0.5) * inst.vol);
+    prices[inst.sym] = +newP.toFixed(inst.base > 100 ? 2 : 4);
+  });
+  SECTORS.forEach((s, i) => {
+    prices['SEC_'+i] = +(prices['SEC_'+i] + (Math.random() - 0.5) * 0.05).toFixed(2);
+  });
+}
+
+function pct(sym) {
+  return ((prices[sym] - opens[sym]) / opens[sym]) * 100;
+}
+
+function fmt(val, sym) {
+  if (!sym) return val.toFixed(2);
+  const inst = allInstruments().find(i => i.sym === sym);
+  if (!inst) return val.toFixed(2);
+  if (inst.base < 1) return val.toFixed(4);
+  if (inst.base < 10) return val.toFixed(3);
+  return val.toFixed(2);
+}
+
+// ============================================================
+// RENDER
+// ============================================================
+function renderList(containerId, items, showUnit) {
+  const el = document.getElementById(containerId);
+  if (!el) return;
+  el.innerHTML = '';
+  items.forEach(inst => {
+    const p = prices[inst.sym];
+    const change = pct(inst.sym);
+    const up = change >= 0;
+    const existing = el.querySelector(`[data-sym="${inst.sym}"]`);
+    const div = document.createElement('div');
+    div.className = 'cell' + (inst.sym === selectedSym ? ' selected' : '');
+    div.dataset.sym = inst.sym;
+    div.onclick = () => selectSymbol(inst.sym);
+    div.innerHTML = `
+      <div>
+        <div style="color:#fff;font-weight:bold;font-size:11px;">${inst.sym}</div>
+        <div style="color:var(--bb-dim);font-size:10px;">${inst.name}</div>
+      </div>
+      <div style="text-align:right;">
+        <div style="color:#fff;font-size:11px;">${fmt(p, inst.sym)}${showUnit||''}</div>
+        <div class="${up?'up':'down'}" style="font-size:10px;">${up?'▲':'▼'} ${Math.abs(change).toFixed(2)}%</div>
+      </div>`;
+    el.appendChild(div);
+    if (existing) {
+      div.classList.add(up ? 'flash-up' : 'flash-down');
+    }
+  });
+}
+
+function renderHeatmap() {
+  const el = document.getElementById('heatmap');
+  if (!el) return;
+  el.innerHTML = '';
+  SECTORS.forEach((s, i) => {
+    const val = prices['SEC_'+i];
+    const isUp = val >= 0;
+    const intensity = Math.min(Math.abs(val) / 3, 1);
+    const r = isUp ? Math.round(0 + intensity * 0) : Math.round(intensity * 180);
+    const g = isUp ? Math.round(intensity * 180) : 0;
+    const b = 0;
+    const cell = document.createElement('div');
+    cell.className = 'heatmap-cell';
+    cell.style.background = `rgb(${r},${g},${b})`;
+    cell.style.color = intensity > 0.3 ? '#fff' : '#888';
+    cell.innerHTML = `<div style="font-size:10px;font-weight:bold;">${s.name}</div><div style="font-size:10px;">${val>=0?'+':''}${val.toFixed(2)}%</div>`;
+    el.appendChild(cell);
+  });
+}
+
+function renderRightPanel() {
+  const el = document.getElementById('right-panel');
+  if (!el) return;
+  let items;
+  if (selectedTab === 'movers') items = MOVERS;
+  else if (selectedTab === 'bonds') items = BONDS;
+  else items = CRYPTO;
+  el.innerHTML = '';
+  items.forEach(inst => {
+    const p = prices[inst.sym];
+    if (p === undefined) return;
+    const change = pct(inst.sym);
+    const up = change >= 0;
+    const div = document.createElement('div');
+    div.className = 'cell' + (inst.sym === selectedSym ? ' selected' : '');
+    div.onclick = () => selectSymbol(inst.sym);
+    div.innerHTML = `
+      <div>
+        <div style="color:#fff;font-weight:bold;font-size:11px;">${inst.sym}</div>
+        <div style="color:var(--bb-dim);font-size:10px;">${inst.name}</div>
+      </div>
+      <div style="text-align:right;">
+        <div style="color:#fff;font-size:11px;">${fmt(p, inst.sym)}</div>
+        <div class="${up?'up':'down'}" style="font-size:10px;">${up?'▲':'▼'} ${Math.abs(change).toFixed(2)}%</div>
+      </div>`;
+    el.appendChild(div);
+  });
+}
+
+function renderTicker() {
+  const el = document.getElementById('ticker-tape');
+  if (!el) return;
+  const all = [...INDICES, ...FOREX, ...CRYPTO.slice(0,4)];
+  el.innerHTML = all.map(inst => {
+    const p = prices[inst.sym];
+    const change = pct(inst.sym);
+    const up = change >= 0;
+    return `<span style="margin:0 20px;"><span style="color:var(--bb-dim)">${inst.sym}</span> <span style="color:#fff">${fmt(p,inst.sym)}</span> <span class="${up?'up':'down'}">${up?'▲':'▼'}${Math.abs(change).toFixed(2)}%</span></span>`;
+  }).join('');
+}
+
+function renderChartInfoBar() {
+  const el = document.getElementById('chart-info-bar');
+  if (!el) return;
+  const inst = allInstruments().find(i => i.sym === selectedSym);
+  if (!inst) return;
+  const p = prices[selectedSym];
+  const change = pct(selectedSym);
+  const up = change >= 0;
+  const hist = history[selectedSym] || [];
+  const high = Math.max(...hist);
+  const low = Math.min(...hist);
+  el.innerHTML = `
+    <span style="color:#fff;font-size:13px;font-weight:bold;">${fmt(p, selectedSym)}</span>
+    <span class="${up?'up':'down'}">${up?'+':''}${change.toFixed(2)}%</span>
+    <span style="color:var(--bb-dim)">O:</span><span>${fmt(hist[0]||p,selectedSym)}</span>
+    <span style="color:var(--bb-dim)">H:</span><span class="up">${fmt(high,selectedSym)}</span>
+    <span style="color:var(--bb-dim)">L:</span><span class="down">${fmt(low,selectedSym)}</span>
+    <span style="color:var(--bb-dim)">Vol:</span><span>${Math.floor(Math.random()*900+100)}K</span>
+    <span style="color:var(--bb-dim)">52W H:</span><span class="up">${fmt(inst.base*1.35,selectedSym)}</span>
+    <span style="color:var(--bb-dim)">52W L:</span><span class="down">${fmt(inst.base*0.68,selectedSym)}</span>
+  `;
+}
+
+// ============================================================
+// CHART
+// ============================================================
+function initChart() {
+  const canvas = document.getElementById('mainChart');
+  const ctx = canvas.getContext('2d');
+  const hist = history[selectedSym] || [];
+  const labels = Array.from({length: hist.length}, (_, i) => '');
+  mainChart = new Chart(ctx, {
+    type: 'line',
+    data: {
+      labels,
+      datasets: [{
+        data: hist,
+        borderColor: hist[hist.length-1] >= hist[0] ? '#00ff41' : '#ff2244',
+        borderWidth: 1.5,
+        fill: true,
+        backgroundColor: (ctx2) => {
+          const gradient = ctx2.chart.ctx.createLinearGradient(0, 0, 0, ctx2.chart.height);
+          const up = hist[hist.length-1] >= hist[0];
+          gradient.addColorStop(0, up ? 'rgba(0,255,65,0.15)' : 'rgba(255,34,68,0.15)');
+          gradient.addColorStop(1, 'rgba(0,0,0,0)');
+          return gradient;
+        },
+        pointRadius: 0,
+        tension: 0.1
+      }]
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      animation: { duration: 200 },
+      plugins: { legend: { display: false }, tooltip: {
+        mode: 'index', intersect: false,
+        callbacks: {
+          label: (ctx) => ' ' + fmt(ctx.raw, selectedSym)
+        },
+        backgroundColor: '#1a1a1a',
+        borderColor: '#ff6600',
+        borderWidth: 1,
+        titleColor: '#ff6600',
+        bodyColor: '#ccc'
+      }},
+      scales: {
+        x: { display: false },
+        y: {
+          position: 'right',
+          grid: { color: 'rgba(255,255,255,0.05)' },
+          ticks: { color: '#888', font: { family: 'Courier New', size: 10 } }
+        }
+      }
+    }
+  });
+}
+
+function updateChart() {
+  if (!mainChart) return;
+  const hist = history[selectedSym] || [];
+  const up = hist[hist.length-1] >= hist[0];
+  mainChart.data.datasets[0].data = hist;
+  mainChart.data.labels = Array.from({length: hist.length}, () => '');
+  mainChart.data.datasets[0].borderColor = up ? '#00ff41' : '#ff2244';
+  mainChart.update('none');
+}
+
+function pushToHistory(sym) {
+  const inst = allInstruments().find(i => i.sym === sym);
+  if (!inst || !history[sym]) return;
+  history[sym].push(prices[sym]);
+  if (history[sym].length > (TF_POINTS[selectedTF] || 150)) {
+    history[sym].shift();
+  }
+}
+
+// ============================================================
+// TABS & CONTROLS
+// ============================================================
+function buildTimeframeTabs() {
+  const el = document.getElementById('timeframe-tabs');
+  const tfs = ['5M','15M','1H','4H','1D','1W','1M'];
+  el.innerHTML = tfs.map(tf =>
+    `<span class="tab ${tf===selectedTF?'active':''}" onclick="setTF('${tf}')">${tf}</span>`
+  ).join('');
+}
+
+window.setTF = (tf) => {
+  selectedTF = tf;
+  const inst = allInstruments().find(i => i.sym === selectedSym);
+  if (inst) history[selectedSym] = generateHistory(inst.base, inst.vol, TF_POINTS[tf]);
+  buildTimeframeTabs();
+  updateChart();
+  renderChartInfoBar();
+};
+
+function buildChartTabs() {
+  const el = document.getElementById('chart-tabs');
+  const candidates = [...INDICES.slice(0,4), ...MOVERS.slice(0,4)];
+  el.innerHTML = candidates.map(inst =>
+    `<div class="tab ${inst.sym===selectedSym?'active':''}" onclick="selectSymbol('${inst.sym}')">${inst.sym}</div>`
+  ).join('');
+}
+
+window.switchRightTab = (tab) => {
+  selectedTab = tab;
+  ['movers','bonds','crypto'].forEach(t => {
+    document.getElementById('tab-'+t).className = 'tab' + (t===tab?' active':'');
+  });
+  renderRightPanel();
+};
+
+window.selectSymbol = (sym) => {
+  selectedSym = sym;
+  document.getElementById('chart-symbol-title').textContent = sym;
+  const inst = allInstruments().find(i => i.sym === sym);
+  if (inst) history[sym] = generateHistory(inst.base, inst.vol, TF_POINTS[selectedTF]);
+  buildChartTabs();
+  updateChart();
+  renderChartInfoBar();
+  renderAllLists();
+};
+
+// ============================================================
+// NEWS
+// ============================================================
+let newsFeed = [...NEWS_ITEMS];
+
+function renderNews() {
+  const el = document.getElementById('news-feed');
+  if (!el) return;
+  el.innerHTML = newsFeed.map(n => `
+    <div class="news-item">
+      <span class="news-time">${n.time}</span>
+      <span style="color:var(--bb-yellow);margin:0 4px;">●</span>
+      <span>${n.text}</span>
+    </div>`).join('');
+}
+
+function addNews() {
+  const now = new Date();
+  const hh = String(now.getHours()).padStart(2,'0');
+  const mm = String(now.getMinutes()).padStart(2,'0');
+  const txt = NEWS_NEW[Math.floor(Math.random() * NEWS_NEW.length)];
+  newsFeed.unshift({ time: hh+':'+mm, text: txt });
+  if (newsFeed.length > 30) newsFeed.pop();
+  renderNews();
+}
+
+// ============================================================
+// CLOCK
+// ============================================================
+function updateClock() {
+  const now = new Date();
+  document.getElementById('clock').textContent =
+    String(now.getHours()).padStart(2,'0') + ':' +
+    String(now.getMinutes()).padStart(2,'0') + ':' +
+    String(now.getSeconds()).padStart(2,'0') + ' ET';
+  const d = now.toLocaleDateString('fr-FR', { weekday:'short', day:'2-digit', month:'short', year:'numeric' });
+  document.getElementById('date-display').textContent = d;
+}
+
+// ============================================================
+// MAIN LOOP
+// ============================================================
+function renderAllLists() {
+  renderList('indices-list', INDICES);
+  renderList('forex-list', FOREX);
+  renderList('commodities-list', COMMODITIES);
+  renderRightPanel();
+  renderTicker();
+  renderHeatmap();
+}
+
+initPrices();
+buildChartTabs();
+buildTimeframeTabs();
+renderAllLists();
+renderNews();
+renderChartInfoBar();
+updateClock();
+
+window.addEventListener('load', () => {
+  initChart();
+  updateChart();
+});
+
+// Fast tick: prices every 800ms
+setInterval(() => {
+  tick();
+  allInstruments().forEach(inst => pushToHistory(inst.sym));
+  renderAllLists();
+  renderChartInfoBar();
+  updateChart();
+  updateClock();
+}, 800);
+
+// News every 25s
+setInterval(addNews, 25000);
+
+// ============================================================
+// COMMAND INPUT
+// ============================================================
+document.getElementById('cmd-input').addEventListener('keydown', (e) => {
+  if (e.key === 'Enter') {
+    const val = e.target.value.trim().toUpperCase();
+    const found = allInstruments().find(i => i.sym === val || i.name.toUpperCase().includes(val));
+    if (found) {
+      selectSymbol(found.sym);
+      e.target.value = '';
+    } else {
+      e.target.style.borderColor = 'var(--bb-red)';
+      setTimeout(() => e.target.style.borderColor = 'var(--bb-orange)', 600);
+    }
+  }
+  if (e.key === 'Escape') e.target.value = '';
+});
+</script>
+</body>
+</html>
